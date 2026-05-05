@@ -1,0 +1,303 @@
+Хорошо. Вот **полная инструкция** — от первого подключения до работающего сайта в браузере.
+
+---
+
+# ПОЛНАЯ ИНСТРУКЦИЯ: запуск сайта на виртуальной машине Yandex Cloud
+
+## Часть 1. Подготовка на компьютере
+
+### Что нужно иметь перед началом:
+- Публичный IP-адрес твоей ВМ (например, `81.26.190.87`)
+- Файл SSH-ключа (`.pem` или `.ppk`), который ты скачал при создании ВМ
+- Папка с твоим проектом (где лежат `app.py`, `index.html`, `uploads/` и т.д.)
+
+---
+
+## Часть 2. Подключение к серверу через WinSCP
+
+### Шаг 2.1. Скачать и установить WinSCP
+
+1. Открой браузер, перейди на сайт: `winscp.net`
+2. Нажми зелёную кнопку **"Download WinSCP"**
+3. Запусти скачанный файл, выбери **"Typical installation"**
+4. Нажимай "Next" до завершения установки
+
+### Шаг 2.2. Преобразовать SSH-ключ (только если у тебя `.pem` файл)
+
+1. Нажми **Пуск** → найди и открой **PuTTYgen** (устанавливается вместе с WinSCP)
+2. Нажми **"Load"** → выбери внизу **"All Files (*.*)"** → найди свой `.pem` файл → **"Открыть"**
+3. Нажми **"Save private key"** → **"Да"** → сохрани как `ключ.ppk` на Рабочий стол
+
+### Шаг 2.3. Настроить подключение в WinSCP
+
+1. Запусти **WinSCP**
+2. Заполни поля:
+   - **Протокол:** `SFTP`
+   - **Имя хоста:** твой IP (например, `81.26.190.87`)
+   - **Порт:** `22`
+   - **Имя пользователя:** `ubuntu`
+3. Нажми **"Дополнительно"** → **"SSH"** → **"Аутентификация"** → рядом с **"Файл закрытого ключа"** нажми **"..."** и выбери твой `.ppk` файл → **"OK"**
+4. Нажми **"Войти"**
+5. Если появится предупреждение — нажми **"Да"**
+
+✅ **Ты подключился к серверу!**
+
+### Шаг 2.4. Открыть терминал (чтобы вводить команды)
+
+- Нажми **`Ctrl + T`** (или меню **"Команды" → "Открыть терминал"**)
+
+Теперь ты видишь окно терминала, где будешь вводить команды.
+
+---
+
+## Часть 3. Настройка сервера (ввод команд в терминале)
+
+### Шаг 3.1. Обновить систему
+
+```bash
+sudo apt update && sudo apt upgrade -y
+```
+
+### Шаг 3.2. Установить Python и Nginx
+
+```bash
+sudo apt install -y python3-pip python3-venv nginx
+```
+
+---
+
+## Часть 4. Загрузка проекта на сервер
+
+### Шаг 4.1. Создать папку для проекта
+
+```bash
+mkdir -p /home/ubuntu/oaz
+```
+
+### Шаг 4.2. Скопировать файлы через WinSCP
+
+1. В левой панели WinSCP (твой компьютер) найди папку с проектом
+2. Выдели **все файлы** (`app.py`, `index.html`, `style.css`, `uploads/`, все `.js` и `.html` файлы)
+3. Перетащи их в правую панель (сервер) в папку `/home/ubuntu/oaz/`
+
+### Шаг 4.3. Проверить, что файлы на месте
+
+В терминале выполни:
+
+```bash
+ls -la /home/ubuntu/oaz/
+```
+
+Должны увидеть список твоих файлов.
+
+---
+
+## Часть 5. Настройка Python-окружения
+
+### Шаг 5.1. Перейти в папку проекта
+
+```bash
+cd /home/ubuntu/oaz
+```
+
+### Шаг 5.2. Создать виртуальное окружение
+
+```bash
+python3 -m venv venv
+```
+
+### Шаг 5.3. Активировать окружение
+
+```bash
+source venv/bin/activate
+```
+
+### Шаг 5.4. Установить Flask и Gunicorn
+
+```bash
+pip install flask flask-cors gunicorn
+```
+
+### Шаг 5.5. Проверить, что Flask работает (тест)
+
+```bash
+python3 app.py
+```
+
+Открой браузер и перейди по адресу: `http://<твой-IP>:5000`
+
+Если сайт открылся — нажми `Ctrl+C` в терминале, чтобы остановить тест.
+
+---
+
+## Часть 6. Настройка Gunicorn (постоянный запуск)
+
+### Шаг 6.1. Создать WSGI-файл
+
+```bash
+nano /home/ubuntu/oaz/wsgi.py
+```
+
+Вставь:
+
+```python
+from app import app
+
+if __name__ == "__main__":
+    app.run()
+```
+
+**Сохрани:** `Ctrl+O`, Enter, затем `Ctrl+X`
+
+### Шаг 6.2. Создать системную службу
+
+```bash
+sudo nano /etc/systemd/system/oaz.service
+```
+
+Вставь:
+
+```
+[Unit]
+Description=OAZ Flask Application
+After=network.target
+
+[Service]
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/oaz
+Environment="PATH=/home/ubuntu/oaz/venv/bin"
+ExecStart=/home/ubuntu/oaz/venv/bin/gunicorn --workers 3 --bind 127.0.0.1:5000 wsgi:app
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+**Сохрани:** `Ctrl+O`, Enter, `Ctrl+X`
+
+### Шаг 6.3. Запустить службу
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable oaz
+sudo systemctl start oaz
+```
+
+### Шаг 6.4. Проверить, что работает
+
+```bash
+sudo systemctl status oaz
+```
+
+Должно быть зелёное **`active (running)`**.
+
+---
+
+## Часть 7. Настройка Nginx
+
+### Шаг 7.1. Создать конфигурацию
+
+```bash
+sudo nano /etc/nginx/sites-available/oaz
+```
+
+Вставь (замени `<твой-IP>` на реальный IP):
+
+```nginx
+server {
+    listen 80;
+    server_name <твой-IP>;
+
+    location / {
+        proxy_pass http://127.0.0.1:5000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location /uploads/ {
+        alias /home/ubuntu/oaz/uploads/;
+    }
+}
+```
+
+**Сохрани:** `Ctrl+O`, Enter, `Ctrl+X`
+
+### Шаг 7.2. Активировать конфигурацию
+
+```bash
+sudo ln -s /etc/nginx/sites-available/oaz /etc/nginx/sites-enabled/
+sudo rm -f /etc/nginx/sites-enabled/default
+```
+
+### Шаг 7.3. Проверить и перезапустить Nginx
+
+```bash
+sudo nginx -t
+```
+
+Если ошибок нет:
+
+```bash
+sudo systemctl restart nginx
+```
+
+---
+
+## Часть 8. Открыть сайт
+
+Открой браузер и введи:
+
+```
+http://<твой-IP-адрес>
+```
+
+**Готово! Твой сайт работает в интернете.**
+
+---
+
+## Полезные команды (сохрани себе)
+
+| Что сделать | Команда |
+|-------------|---------|
+| Открыть терминал в WinSCP | `Ctrl + T` |
+| Посмотреть статус сайта | `sudo systemctl status oaz` |
+| Перезапустить сайт | `sudo systemctl restart oaz` |
+| Перезапустить Nginx | `sudo systemctl restart nginx` |
+| Посмотреть ошибки сайта | `sudo journalctl -u oaz -f` |
+| Посмотреть ошибки Nginx | `sudo tail -f /var/log/nginx/error.log` |
+
+---
+
+## Что делать, если сайт не открывается?
+
+### 1. Проверь, что Gunicorn работает
+```bash
+sudo systemctl status oaz
+```
+
+### 2. Проверь логи
+```bash
+sudo journalctl -u oaz -f
+```
+
+### 3. Проверь, что Nginx работает
+```bash
+sudo systemctl status nginx
+```
+
+### 4. Проверь, что файлы проекта на месте
+```bash
+ls -la /home/ubuntu/oaz/
+```
+
+### 5. Проверь, что в конфиге Nginx правильный IP
+
+```bash
+cat /etc/nginx/sites-available/oaz
+```
+
+---
+
+**Если на каком-то шаге ошибка — покажи скриншот, и я помогу разобраться.**
